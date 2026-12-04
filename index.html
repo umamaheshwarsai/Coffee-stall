@@ -17,7 +17,7 @@
     font-family:'Inter', system-ui, sans-serif;
     display:flex; justify-content:center; padding:32px 16px;
   }
-  .wrap{ width:100%; max-width:760px; }
+  .wrap{ width:100%; max-width:1040px; }
   .header{ display:flex; align-items:center; gap:12px; margin-bottom:4px; }
   .logo{ width:40px; height:40px; border-radius:10px; background:var(--rose-bg); color:var(--rose);
     display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:20px; }
@@ -43,20 +43,23 @@
     color:var(--ink); background:#fff; outline:none; font-family:inherit; width:100%;
   }
   .row{ display:grid; gap:8px; align-items:center; margin-bottom:8px; }
-  .row-ing{ grid-template-columns:86px 1.3fr .9fr .9fr .7fr .9fr 32px; }
-  .row-ing-noncon{ grid-template-columns:86px 1.3fr .6fr 1fr 32px; }
-  .row-charge{ grid-template-columns:1.6fr 1fr 32px; }
-  .row-comp{ grid-template-columns:1.4fr .8fr .6fr 32px; }
-  .row-calc{ grid-template-columns:1.6fr .9fr .7fr .9fr; }
-  .row-shop{ grid-template-columns:1.5fr 1fr 1.1fr 1fr; }
-  .row-expense{ grid-template-columns:1.3fr .8fr .6fr 1fr 32px 32px; }
+  .row-ing{ grid-template-columns:28px 112px minmax(0,1.5fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,.7fr) minmax(0,1fr) 32px; }
+  .row-ing-noncon{ grid-template-columns:28px 112px minmax(0,1.5fr) minmax(0,.8fr) 32px; }
+  .row-charge{ grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 32px; }
+  .row-comp{ grid-template-columns:minmax(0,1.4fr) minmax(0,.8fr) minmax(0,.6fr) 32px; }
+  .row-calc{ grid-template-columns:minmax(0,1.6fr) minmax(0,.9fr) minmax(0,.7fr) minmax(0,.9fr); }
+  .row-shop{ grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1.1fr) minmax(0,.9fr) minmax(0,1fr) minmax(0,1fr); }
+  .row-expense{ grid-template-columns:minmax(0,1.5fr) minmax(0,.9fr) minmax(0,.7fr) minmax(0,1fr) 32px 32px; }
   .field-label{ display:none; }
   .row .price-tag, .row .unit-label{ overflow-wrap:anywhere; }
+  .row > *{ min-width:0; }
+  .row-check{ display:flex; align-items:center; justify-content:center; }
+  .row-check input{ width:18px; height:18px; padding:0; cursor:pointer; }
   .chip-toggle{ border:1px solid var(--line); background:var(--gold-bg); color:var(--gold);
     font-size:10.5px; font-weight:600; padding:5px 8px; border-radius:999px; cursor:pointer;
     white-space:nowrap; font-family:inherit; width:100%; }
   .chip-toggle.chip-off{ background:var(--rose-bg); color:var(--rose); border-color:#E7C9C9; }
-  @media (max-width:640px){
+  @media (max-width:880px){
     .row-ing, .row-ing-noncon, .row-charge, .row-comp, .row-calc, .row-shop, .row-expense{
       grid-template-columns:1fr 1fr; grid-auto-flow:row; gap:8px 10px;
       padding:10px; border:1px solid var(--line); border-radius:10px; margin-bottom:10px; background:#fff;
@@ -64,6 +67,13 @@
     .row-ing .icon-btn, .row-ing-noncon .icon-btn, .row-charge .icon-btn, .row-comp .icon-btn, .row-expense .icon-btn{ grid-column:1/-1; width:100%; }
     .row-ing .price-tag, .row-comp .unit-label{ grid-column:1/-1; }
     .chip-toggle{ width:auto; }
+    .row:has(> .col-head){ display:none; }
+    .row-ing > :nth-child(3), .row-ing-noncon > :nth-child(3),
+    .row-charge > :first-child, .row-comp > :first-child, .row-expense > :first-child,
+    .row-calc > :first-child, .row-shop > :first-child{ grid-column:1/-1; }
+    .row-check{ justify-content:flex-start; gap:8px; }
+    .header{ flex-wrap:wrap; }
+    .header > div:last-child{ text-align:left !important; width:100%; }
     .field-label{ display:block; font-size:10.5px; color:var(--ink-soft); margin-bottom:3px; font-weight:600; }
     .col-head{ display:none; }
   }
@@ -504,20 +514,16 @@ function ingredientRowHtml(ing) {
   const consumable = isConsumable(ing);
   const toggleBtn = `<button class="chip-toggle ${consumable ? '' : 'chip-off'}" title="Click to mark as ${consumable ? 'non-consumable' : 'consumable'}" onclick="toggleConsumable('${ing.id}')">${consumable ? 'Consumable' : 'Non-consumable'}</button>`;
   const removeBtn = `<button class="icon-btn danger" title="Remove" onclick="removeIngredient('${ing.id}')">&#128465;</button>`;
+  const checkCell = `<div class="row-check"><span class="field-label">Done</span><input type="checkbox" title="${ing.arranged ? 'Checked off' : 'Tick when arranged or bought'}" ${ing.arranged ? 'checked' : ''} onchange="toggleArranged('${ing.id}')" /></div>`;
+  const strike = ing.arranged ? 'text-decoration:line-through;color:var(--ink-soft);' : '';
 
   if (!consumable) {
     return `
       <div class="row row-ing-noncon">
+        ${checkCell}
         <div><span class="field-label">Type</span>${toggleBtn}</div>
-        <div><span class="field-label">Item</span><input data-key="ing-name-${ing.id}" value="${escapeAttr(ing.name)}" placeholder="e.g. Coffee machine" oninput="updateIngredient('${ing.id}','name',this.value)" style="${ing.arranged ? 'text-decoration:line-through;color:var(--ink-soft);' : ''}" /></div>
+        <div><span class="field-label">Item</span><input data-key="ing-name-${ing.id}" value="${escapeAttr(ing.name)}" placeholder="e.g. Coffee machine" oninput="updateIngredient('${ing.id}','name',this.value)" style="${strike}" /></div>
         <div><span class="field-label">Quantity</span><input data-key="ing-qty-${ing.id}" type="number" min="0" value="${ing.qty ?? ''}" placeholder="e.g. 2" oninput="updateIngredient('${ing.id}','qty',this.value)" /></div>
-        <div>
-          <span class="field-label">Status</span>
-          <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-soft);cursor:pointer;">
-            <input type="checkbox" style="width:16px;height:16px;" ${ing.arranged ? 'checked' : ''} onchange="toggleArranged('${ing.id}')" />
-            ${ing.arranged ? 'Arranged' : 'Not arranged yet'}
-          </label>
-        </div>
         ${removeBtn}
       </div>
     `;
@@ -525,8 +531,9 @@ function ingredientRowHtml(ing) {
 
   return `
     <div class="row row-ing">
+      ${checkCell}
       <div><span class="field-label">Type</span>${toggleBtn}</div>
-      <div><span class="field-label">Ingredient</span><input data-key="ing-name-${ing.id}" value="${escapeAttr(ing.name)}" placeholder="e.g. Milk" oninput="updateIngredient('${ing.id}','name',this.value)" /></div>
+      <div><span class="field-label">Ingredient</span><input data-key="ing-name-${ing.id}" value="${escapeAttr(ing.name)}" placeholder="e.g. Milk" oninput="updateIngredient('${ing.id}','name',this.value)" style="${strike}" /></div>
       <div><span class="field-label">Estimated cost</span><div class="money-input-wrap"><span>₹</span><input data-key="ing-cost-${ing.id}" type="number" min="0" value="${ing.cost}" oninput="updateIngredient('${ing.id}','cost',this.value)" /></div></div>
       <div><span class="field-label">Quantity</span><input data-key="ing-qty-${ing.id}" type="number" min="0" value="${ing.qty}" oninput="updateIngredient('${ing.id}','qty',this.value)" /></div>
       <div><span class="field-label">Unit</span><input data-key="ing-unit-${ing.id}" value="${escapeAttr(ing.unit)}" placeholder="ml" oninput="updateIngredient('${ing.id}','unit',this.value)" /></div>
@@ -541,9 +548,9 @@ function ingredientsView() {
   return `
     <div class="card">
       ${titleBlock('ingredients')}
-      <div class="section-sub">Mark each item consumable (priced by weight or volume) or non-consumable (a checklist item with nothing to price) — estimated cost and quantity are only needed for consumables.</div>
+      <div class="section-sub">Tick the box once an item is bought or arranged. Mark each item consumable (priced by weight or volume) or non-consumable (quantity only, nothing to price).</div>
       <div class="row row-ing">
-        <div class="col-head">Type</div><div class="col-head">Ingredient</div><div class="col-head">Estimated cost</div>
+        <div class="col-head" title="Tick when arranged or bought">Done</div><div class="col-head">Type</div><div class="col-head">Ingredient</div><div class="col-head">Estimated cost</div>
         <div class="col-head">Quantity</div><div class="col-head">Unit</div>
         <div class="col-head">Price / unit</div><div></div>
       </div>
