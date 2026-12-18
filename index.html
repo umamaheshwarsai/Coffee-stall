@@ -43,8 +43,8 @@
     color:var(--ink); background:#fff; outline:none; font-family:inherit; width:100%;
   }
   .row{ display:grid; gap:8px; align-items:center; margin-bottom:8px; }
-  .row-ing{ grid-template-columns:28px 112px minmax(0,1.5fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,.7fr) minmax(0,1fr) 32px; }
-  .row-ing-noncon{ grid-template-columns:28px 112px minmax(0,1.5fr) minmax(0,.8fr) 32px; }
+  .row-ing{ grid-template-columns:28px 112px minmax(0,2fr) minmax(0,.9fr) minmax(0,.8fr) minmax(0,.6fr) minmax(0,.9fr) 96px 32px; }
+  .row-ing-noncon{ grid-template-columns:28px 112px minmax(0,2fr) minmax(0,.8fr) 96px 32px; }
   .row-charge{ grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 32px; }
   .row-comp{ grid-template-columns:minmax(0,1.4fr) minmax(0,.8fr) minmax(0,.6fr) 32px; }
   .row-calc{ grid-template-columns:minmax(0,1.6fr) minmax(0,.9fr) minmax(0,.7fr) minmax(0,.9fr); }
@@ -55,11 +55,20 @@
   .row > *{ min-width:0; }
   .row-check{ display:flex; align-items:center; justify-content:center; }
   .row-check input{ width:18px; height:18px; padding:0; cursor:pointer; }
+  .title-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .reset-link{ border:none; background:none; color:#A34438; font-size:12px; text-decoration:underline;
+    cursor:pointer; font-family:inherit; padding:2px 4px; }
+  .filter-bar{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0 0 12px; }
+  .filter-bar input{ flex:1 1 220px; width:auto; }
+  .filter-bar select{ flex:0 1 180px; width:auto; }
+  .filter-count{ font-size:12px; color:var(--ink-soft); }
+  .chip-list{ background:transparent; color:var(--ink-soft); border-style:dashed; }
+  .chip-list.chip-list-on{ background:#E6F0E2; color:#3E6B3A; border:1px solid #C9DEC4; }
   .chip-toggle{ border:1px solid var(--line); background:var(--gold-bg); color:var(--gold);
     font-size:10.5px; font-weight:600; padding:5px 8px; border-radius:999px; cursor:pointer;
     white-space:nowrap; font-family:inherit; width:100%; }
   .chip-toggle.chip-off{ background:var(--rose-bg); color:var(--rose); border-color:#E7C9C9; }
-  @media (max-width:880px){
+  @media (max-width:960px){
     .row-ing, .row-ing-noncon, .row-charge, .row-comp, .row-calc, .row-shop, .row-expense{
       grid-template-columns:1fr 1fr; grid-auto-flow:row; gap:8px 10px;
       padding:10px; border:1px solid var(--line); border-radius:10px; margin-bottom:10px; background:#fff;
@@ -67,6 +76,7 @@
     .row-ing .icon-btn, .row-ing-noncon .icon-btn, .row-charge .icon-btn, .row-comp .icon-btn, .row-expense .icon-btn{ grid-column:1/-1; width:100%; }
     .row-ing .price-tag, .row-comp .unit-label{ grid-column:1/-1; }
     .chip-toggle{ width:auto; }
+    .filter-bar input, .filter-bar select{ flex:1 1 100%; }
     .row:has(> .col-head){ display:none; }
     .row-ing > :nth-child(3), .row-ing-noncon > :nth-child(3),
     .row-charge > :first-child, .row-comp > :first-child, .row-expense > :first-child,
@@ -175,6 +185,9 @@ const DEFAULT_SECTION_TITLES = {
 };
 let sectionTitles = { ...DEFAULT_SECTION_TITLES };
 let editingTitleKey = null;
+let ingFilter = { q: "", type: "all", status: "all" };
+let dirty = false;
+const SAMPLE_STATE_JSON = JSON.stringify({ ingredients, menu, charges, counts, expenses, sectionTitles });
 
 // ---------- persistence (JSONBin cloud sync, shared across devices) ----------
 // 1. Create a free account at https://jsonbin.io
@@ -243,9 +256,9 @@ async function loadFromCloud() {
 }
 
 async function saveToCloud() {
-  if (!JSONBIN_READY) return;
+  if (!JSONBIN_READY) { dirty = false; return; }
   const payload = currentStateJson();
-  if (payload === lastSyncedJson) return; // nothing changed since last sync
+  if (payload === lastSyncedJson) { dirty = false; return; } // nothing changed since last sync
   isSaving = true;
   setSyncNote("Saving…");
   try {
@@ -259,6 +272,7 @@ async function saveToCloud() {
     });
     if (!res.ok) throw new Error("HTTP " + res.status);
     lastSyncedJson = payload;
+    dirty = currentStateJson() !== payload;
     setSyncNote("Synced across devices");
   } catch (e) {
     console.error("Cloud save failed:", e);
@@ -269,6 +283,7 @@ async function saveToCloud() {
 }
 
 function queueSave() {
+  dirty = true;
   cacheLocally();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveToCloud, 900);
@@ -290,8 +305,10 @@ function anyInputFocused() {
 }
 
 window.resetToSampleData = () => {
-  if (!confirm("This clears everything on all devices and restores the sample data. Continue?")) return;
-  location.reload();
+  if (!confirm("This replaces everything, on every device, with the original sample data. Continue?")) return;
+  applyState(JSON.parse(SAMPLE_STATE_JSON));
+  ingFilter = { q: "", type: "all", status: "all" };
+  render();
 };
 
 const TABS = [
@@ -308,6 +325,7 @@ const money = (n) => {
   if (!isFinite(n)) return "₹0";
   return "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: 0 });
 };
+const toNum = (v) => { const n = parseFloat(String(v).replace(/,/g, "")); return isFinite(n) && n >= 0 ? n : 0; };
 const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 const isConsumable = (ing) => !!ing && ing.consumable !== false;
 const unitPrice = (ing) => (!isConsumable(ing) || !ing.qty) ? 0 : ing.cost / ing.qty;
@@ -345,12 +363,12 @@ function shoppingListRows() {
 // expose mutators on window so inline handlers can call them
 window.setTab = (key) => { activeTab = key; render(); };
 
-window.addIngredient = () => { ingredients.push({ id: uid(), name: "", cost: 0, qty: 1, unit: "g", consumable: true }); render(); };
-window.addNonConsumable = () => { ingredients.push({ id: uid(), name: "", cost: 0, qty: 0, unit: "", consumable: false, arranged: false }); render(); };
+window.addIngredient = () => { ingFilter = { q: "", type: "all", status: "all" }; ingredients.push({ id: uid(), name: "", cost: 0, qty: 1, unit: "g", consumable: true }); render(); };
+window.addNonConsumable = () => { ingFilter = { q: "", type: "all", status: "all" }; ingredients.push({ id: uid(), name: "", cost: 0, qty: 0, unit: "", consumable: false, arranged: false }); render(); };
 window.updateIngredient = (id, field, value) => {
   const ing = ingredients.find(i => i.id === id);
   if (!ing) return;
-  ing[field] = (field === "cost" || field === "qty") ? Number(value) : value;
+  ing[field] = (field === "cost" || field === "qty") ? toNum(value) : value;
   render();
 };
 window.removeIngredient = (id) => {
@@ -368,6 +386,31 @@ window.toggleArranged = (id) => {
   const ing = ingredients.find(i => i.id === id);
   if (!ing) return;
   ing.arranged = !ing.arranged;
+  render();
+};
+
+window.toggleOnShopping = (id) => {
+  const ing = ingredients.find(i => i.id === id);
+  if (!ing) return;
+  ing.onShopping = !ing.onShopping;
+  render();
+};
+window.setIngFilter = (field, value) => { ingFilter[field] = value; paint(); };
+window.clearIngFilter = () => { ingFilter = { q: "", type: "all", status: "all" }; paint(); };
+
+window.resetSection = (key) => {
+  const info = {
+    ingredients: ["This removes every ingredient and checklist item, and empties the recipes on the Menu tab.", () => { ingredients = []; menu.forEach(m => m.comps = []); ingFilter = { q: "", type: "all", status: "all" }; }],
+    menu: ["This removes every menu item and the piece counts entered for them.", () => { menu = []; counts = {}; }],
+    charges: ["This removes every standard charge.", () => { charges = []; }],
+    calculator: ["This clears all the piece counts you entered.", () => { counts = {}; }],
+    shopping: ["This takes every manually added item off the list and clears the piece counts the list is calculated from.", () => { ingredients.forEach(i => i.onShopping = false); counts = {}; }],
+    expenses: ["This removes every expense.", () => { expenses = []; }],
+  }[key];
+  if (!info) return;
+  const name = sectionTitles[key] || DEFAULT_SECTION_TITLES[key];
+  if (!confirm(`Reset "${name}"?\n\n${info[0]} This can't be undone.`)) return;
+  info[1]();
   render();
 };
 
@@ -402,7 +445,7 @@ window.updateComponent = (itemId, compId, field, value) => {
   const item = menu.find(i => i.id === itemId);
   const c = item?.comps.find(c => c.id === compId);
   if (!c) return;
-  c[field] = field === "qty" ? Number(value) : value;
+  c[field] = field === "qty" ? toNum(value) : value;
   render();
 };
 window.removeComponent = (itemId, compId) => {
@@ -414,7 +457,7 @@ window.removeComponent = (itemId, compId) => {
 window.addCharge = () => { charges.push({ id: uid(), name: "", rate: 0 }); render(); };
 window.updateCharge = (id, field, value) => {
   const c = charges.find(c => c.id === id); if (!c) return;
-  c[field] = field === "rate" ? Number(value) : value;
+  c[field] = field === "rate" ? toNum(value) : value;
   render();
 };
 window.removeCharge = (id) => { charges = charges.filter(c => c.id !== id); render(); };
@@ -429,10 +472,10 @@ window.updateExpense = (id, field, value) => {
   if (field === "name") {
     e.name = value;
   } else if (field === "rate" || field === "qty") {
-    e[field] = Number(value);
+    e[field] = toNum(value);
     if (e.auto) e.amount = round2((Number(e.rate) || 0) * (Number(e.qty) || 0));
   } else if (field === "amount") {
-    e.amount = Number(value);
+    e.amount = toNum(value);
     e.auto = false;
   }
   render();
@@ -449,8 +492,10 @@ window.resetExpenseAuto = (id) => {
 function paint() {
   const active = document.activeElement;
   const key = active && active.dataset ? active.dataset.key : null;
-  const selStart = active && "selectionStart" in active ? active.selectionStart : null;
-  const selEnd = active && "selectionEnd" in active ? active.selectionEnd : null;
+  const isText = !!active && active.tagName === "INPUT" && active.type === "text";
+  const rawValue = isText ? active.value : null;
+  const selStart = isText ? active.selectionStart : null;
+  const selEnd = isText ? active.selectionEnd : null;
 
   renderTabs();
   renderContent();
@@ -458,7 +503,8 @@ function paint() {
   if (key) {
     const el = document.querySelector(`[data-key="${key}"]`);
     if (el) {
-      el.focus();
+      if (rawValue !== null && el.tagName === "INPUT" && el.value !== rawValue) el.value = rawValue;
+      el.focus({ preventScroll: true });
       if (selStart != null && el.setSelectionRange) {
         try { el.setSelectionRange(selStart, selEnd); } catch (e) {}
       }
@@ -482,20 +528,27 @@ function renderTabs() {
 
 function titleBlock(key) {
   const title = sectionTitles[key] ?? DEFAULT_SECTION_TITLES[key] ?? '';
+  const resetBtn = `<button class="reset-link" title="Clear everything in this section" onclick="resetSection('${key}')">Reset section</button>`;
   if (editingTitleKey === key) {
     return `
-      <div class="title-edit-row">
-        <input data-key="title-edit-${key}" class="title-edit-input" value="${escapeAttr(title)}"
-          oninput="updateSectionTitle('${key}', this.value)"
-          onkeydown="if(event.key==='Enter'){ event.preventDefault(); event.target.blur(); }"
-          onblur="stopEditTitle('${key}')" />
+      <div class="title-head">
+        <div class="title-edit-row">
+          <input data-key="title-edit-${key}" class="title-edit-input" value="${escapeAttr(title)}"
+            oninput="updateSectionTitle('${key}', this.value)"
+            onkeydown="if(event.key==='Enter'){ event.preventDefault(); event.target.blur(); }"
+            onblur="stopEditTitle('${key}')" />
+        </div>
+        ${resetBtn}
       </div>
     `;
   }
   return `
-    <div class="section-title-row">
-      <div class="section-title">${escapeHtml(title)}</div>
-      <button class="title-edit-btn" title="Edit section title" onclick="startEditTitle('${key}')">&#9998;</button>
+    <div class="title-head">
+      <div class="section-title-row">
+        <div class="section-title">${escapeHtml(title)}</div>
+        <button class="title-edit-btn" title="Edit section title" onclick="startEditTitle('${key}')">&#9998;</button>
+      </div>
+      ${resetBtn}
     </div>
   `;
 }
@@ -515,6 +568,7 @@ function ingredientRowHtml(ing) {
   const toggleBtn = `<button class="chip-toggle ${consumable ? '' : 'chip-off'}" title="Click to mark as ${consumable ? 'non-consumable' : 'consumable'}" onclick="toggleConsumable('${ing.id}')">${consumable ? 'Consumable' : 'Non-consumable'}</button>`;
   const removeBtn = `<button class="icon-btn danger" title="Remove" onclick="removeIngredient('${ing.id}')">&#128465;</button>`;
   const checkCell = `<div class="row-check"><span class="field-label">Done</span><input type="checkbox" title="${ing.arranged ? 'Checked off' : 'Tick when arranged or bought'}" ${ing.arranged ? 'checked' : ''} onchange="toggleArranged('${ing.id}')" /></div>`;
+  const listChip = `<div><span class="field-label">Shopping list</span><button class="chip-toggle chip-list ${ing.onShopping ? 'chip-list-on' : ''}" title="${ing.onShopping ? 'On the shopping list - click to remove' : 'Click to add to the shopping list'}" onclick="toggleOnShopping('${ing.id}')">${ing.onShopping ? '&#10003; In list' : '+ Add to list'}</button></div>`;
   const strike = ing.arranged ? 'text-decoration:line-through;color:var(--ink-soft);' : '';
 
   if (!consumable) {
@@ -523,7 +577,8 @@ function ingredientRowHtml(ing) {
         ${checkCell}
         <div><span class="field-label">Type</span>${toggleBtn}</div>
         <div><span class="field-label">Item</span><input data-key="ing-name-${ing.id}" value="${escapeAttr(ing.name)}" placeholder="e.g. Coffee machine" oninput="updateIngredient('${ing.id}','name',this.value)" style="${strike}" /></div>
-        <div><span class="field-label">Quantity</span><input data-key="ing-qty-${ing.id}" type="number" min="0" value="${ing.qty ?? ''}" placeholder="e.g. 2" oninput="updateIngredient('${ing.id}','qty',this.value)" /></div>
+        <div><span class="field-label">Quantity</span><input data-key="ing-qty-${ing.id}" type="text" inputmode="decimal" autocomplete="off" value="${ing.qty ?? ''}" placeholder="e.g. 2" oninput="updateIngredient('${ing.id}','qty',this.value)" /></div>
+        ${listChip}
         ${removeBtn}
       </div>
     `;
@@ -534,27 +589,57 @@ function ingredientRowHtml(ing) {
       ${checkCell}
       <div><span class="field-label">Type</span>${toggleBtn}</div>
       <div><span class="field-label">Ingredient</span><input data-key="ing-name-${ing.id}" value="${escapeAttr(ing.name)}" placeholder="e.g. Milk" oninput="updateIngredient('${ing.id}','name',this.value)" style="${strike}" /></div>
-      <div><span class="field-label">Estimated cost</span><div class="money-input-wrap"><span>₹</span><input data-key="ing-cost-${ing.id}" type="number" min="0" value="${ing.cost}" oninput="updateIngredient('${ing.id}','cost',this.value)" /></div></div>
-      <div><span class="field-label">Quantity</span><input data-key="ing-qty-${ing.id}" type="number" min="0" value="${ing.qty}" oninput="updateIngredient('${ing.id}','qty',this.value)" /></div>
+      <div><span class="field-label">Estimated cost</span><div class="money-input-wrap"><span>₹</span><input data-key="ing-cost-${ing.id}" type="text" inputmode="decimal" autocomplete="off" value="${ing.cost}" oninput="updateIngredient('${ing.id}','cost',this.value)" /></div></div>
+      <div><span class="field-label">Quantity</span><input data-key="ing-qty-${ing.id}" type="text" inputmode="decimal" autocomplete="off" value="${ing.qty}" oninput="updateIngredient('${ing.id}','qty',this.value)" /></div>
       <div><span class="field-label">Unit</span><input data-key="ing-unit-${ing.id}" value="${escapeAttr(ing.unit)}" placeholder="ml" oninput="updateIngredient('${ing.id}','unit',this.value)" /></div>
       <div><span class="field-label">Price / unit</span><div class="price-tag">${money(round2(unitPrice(ing)))}/${ing.unit || 'unit'}</div></div>
+      ${listChip}
       ${removeBtn}
     </div>
   `;
 }
 
+function ingredientMatches(ing) {
+  const q = ingFilter.q.trim().toLowerCase();
+  if (q && !(ing.name || "").toLowerCase().includes(q)) return false;
+  if (ingFilter.type === "consumable" && !isConsumable(ing)) return false;
+  if (ingFilter.type === "non" && isConsumable(ing)) return false;
+  if (ingFilter.status === "pending" && ing.arranged) return false;
+  if (ingFilter.status === "done" && !ing.arranged) return false;
+  if (ingFilter.status === "inlist" && !ing.onShopping) return false;
+  return true;
+}
+
 function ingredientsView() {
-  const rows = ingredients.map(ingredientRowHtml).join("");
+  const shown = ingredients.filter(ingredientMatches);
+  const rows = shown.map(ingredientRowHtml).join("");
+  const filtering = ingFilter.q.trim() !== "" || ingFilter.type !== "all" || ingFilter.status !== "all";
+  const opt = (v, label, cur) => `<option value="${v}" ${cur === v ? "selected" : ""}>${label}</option>`;
+  const filterBar = `
+    <div class="filter-bar">
+      <input data-key="ing-filter-q" type="text" placeholder="Search by name" value="${escapeAttr(ingFilter.q)}" oninput="setIngFilter('q',this.value)" />
+      <select data-key="ing-filter-type" onchange="setIngFilter('type',this.value)">
+        ${opt("all", "All types", ingFilter.type)}${opt("consumable", "Consumable only", ingFilter.type)}${opt("non", "Non-consumable only", ingFilter.type)}
+      </select>
+      <select data-key="ing-filter-status" onchange="setIngFilter('status',this.value)">
+        ${opt("all", "Any status", ingFilter.status)}${opt("pending", "Not done", ingFilter.status)}${opt("done", "Done", ingFilter.status)}${opt("inlist", "On shopping list", ingFilter.status)}
+      </select>
+      <span class="filter-count">Showing ${shown.length} of ${ingredients.length}</span>
+      ${filtering ? `<button class="reset-link" onclick="clearIngFilter()">Clear filters</button>` : ""}
+    </div>
+  `;
   return `
     <div class="card">
       ${titleBlock('ingredients')}
-      <div class="section-sub">Tick the box once an item is bought or arranged. Mark each item consumable (priced by weight or volume) or non-consumable (quantity only, nothing to price).</div>
+      <div class="section-sub">Tick the box once an item is bought or arranged. Mark each item consumable (priced by weight or volume) or non-consumable (quantity only, nothing to price). Use "Add to list" to put any item on the Shopping list.</div>
+      ${filterBar}
+      ${ingredients.length === 0 ? `<div class="empty-note">No ingredients yet. Add one below.</div>` : shown.length === 0 ? `<div class="empty-note">No items match these filters.</div>` : `
       <div class="row row-ing">
         <div class="col-head" title="Tick when arranged or bought">Done</div><div class="col-head">Type</div><div class="col-head">Ingredient</div><div class="col-head">Estimated cost</div>
         <div class="col-head">Quantity</div><div class="col-head">Unit</div>
-        <div class="col-head">Price / unit</div><div></div>
+        <div class="col-head">Price / unit</div><div class="col-head">Shopping list</div><div></div>
       </div>
-      ${rows}
+      ${rows}`}
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="add-btn" onclick="addIngredient()">&#43; Add ingredient</button>
         <button class="dashed-add" onclick="addNonConsumable()">&#43; Add non-consumable item</button>
@@ -571,7 +656,7 @@ function menuView() {
       return `
         <div class="row row-comp">
           <div><span class="field-label">Ingredient</span><select data-key="comp-ing-${item.id}-${c.id}" onchange="updateComponent('${item.id}','${c.id}','ingId',this.value)">${options}</select></div>
-          <div><span class="field-label">Quantity</span><input data-key="comp-qty-${item.id}-${c.id}" type="number" min="0" value="${c.qty}" oninput="updateComponent('${item.id}','${c.id}','qty',this.value)" /></div>
+          <div><span class="field-label">Quantity</span><input data-key="comp-qty-${item.id}-${c.id}" type="text" inputmode="decimal" autocomplete="off" value="${c.qty}" oninput="updateComponent('${item.id}','${c.id}','qty',this.value)" /></div>
           <div><span class="field-label">Unit</span><div class="unit-label">${ing?.unit || ''}</div></div>
           <button class="icon-btn danger" title="Remove" onclick="removeComponent('${item.id}','${c.id}')">&#128465;</button>
         </div>
@@ -603,7 +688,7 @@ function chargesView() {
   const rows = charges.map(c => `
     <div class="row row-charge">
       <div><span class="field-label">Charge name</span><input data-key="charge-name-${c.id}" value="${escapeAttr(c.name)}" placeholder="e.g. Machine rental" oninput="updateCharge('${c.id}','name',this.value)" /></div>
-      <div><span class="field-label">Rate</span><div class="money-input-wrap"><span>₹</span><input data-key="charge-rate-${c.id}" type="number" min="0" value="${c.rate}" oninput="updateCharge('${c.id}','rate',this.value)" /></div></div>
+      <div><span class="field-label">Rate</span><div class="money-input-wrap"><span>₹</span><input data-key="charge-rate-${c.id}" type="text" inputmode="decimal" autocomplete="off" value="${c.rate}" oninput="updateCharge('${c.id}','rate',this.value)" /></div></div>
       <button class="icon-btn danger" title="Remove" onclick="removeCharge('${c.id}')">&#128465;</button>
     </div>
   `).join("");
@@ -636,7 +721,7 @@ function calculatorView() {
           <div class="row row-calc">
             <div><span class="field-label">Item</span><div style="font-size:14px;font-weight:500;">${escapeHtml(item.name || '(unnamed item)')}</div></div>
             <div><span class="field-label">Cost / serving</span><div class="price-tag" style="color:var(--ink-soft);">${money(round2(cost))}</div></div>
-            <div><span class="field-label">Pieces</span><input data-key="calc-count-${item.id}" type="number" min="0" placeholder="0" value="${counts[item.id] ?? ''}" oninput="updateCount('${item.id}',this.value)" /></div>
+            <div><span class="field-label">Pieces</span><input data-key="calc-count-${item.id}" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="${counts[item.id] ?? ''}" oninput="updateCount('${item.id}',this.value)" /></div>
             <div><span class="field-label">Line total</span><div class="price-tag" style="color:var(--rose);font-weight:600;">${money(round2(cost * count))}</div></div>
           </div>
         `;
@@ -677,44 +762,68 @@ function calculatorView() {
   `;
 }
 
+function shoppingExtraRows() {
+  const calculated = new Set(shoppingListRows().map(r => r.ing.id));
+  return ingredients.filter(i => i.onShopping && !calculated.has(i.id));
+}
+
 function shoppingListView() {
   const rows = shoppingListRows();
-  const anyCounts = menu.some(item => (Number(counts[item.id]) || 0) > 0);
+  const extras = shoppingExtraRows();
   const grandCost = rows.reduce((s, r) => s + r.cost, 0);
 
-  if (!anyCounts) {
+  if (rows.length === 0 && extras.length === 0) {
     return `
       <div class="card">
         ${titleBlock('shopping')}
-        <div class="section-sub">Works out how much of each ingredient to order, based on how many pieces you're planning per item.</div>
-        <div class="empty-note">Go to the Price calculator tab and enter expected pieces for your menu items — this list fills in automatically once you do.</div>
+        <div class="section-sub">Works out how much of each ingredient to order from your piece counts, and also lists anything you add by hand.</div>
+        <div class="empty-note">Nothing on the list yet. Enter piece counts on the Price calculator, or choose "Add to list" on any item in the Ingredients tab.</div>
       </div>
     `;
   }
 
-  const body = rows.map(r => `
+  const cell = (label, inner) => `<div><span class="field-label">${label}</span>${inner}</div>`;
+  const dash = `<div class="unit-label">-</div>`;
+
+  const calcBody = rows.map(r => `
     <div class="row row-shop">
-      <div><span class="field-label">Ingredient</span><div style="font-size:14px;font-weight:500;">${escapeHtml(r.ing.name || '(unnamed)')}</div></div>
-      <div><span class="field-label">Needed</span><div class="price-tag" style="color:var(--ink-soft);">${round2(r.needed)} ${escapeHtml(r.ing.unit || '')}</div></div>
-      <div><span class="field-label">Pack size</span><div class="unit-label">${round2(r.packSize)} ${escapeHtml(r.ing.unit || '')}/pack</div></div>
-      <div><span class="field-label">Packs to order</span><div class="price-tag" style="font-weight:600;">${r.packs}</div></div>
-      <div><span class="field-label">You'll have</span><div class="unit-label">${round2(r.buying)} ${escapeHtml(r.ing.unit || '')}</div></div>
-      <div><span class="field-label">Est. cost</span><div class="price-tag" style="color:var(--rose);font-weight:600;">${money(round2(r.cost))}</div></div>
+      ${cell("Ingredient", `<div style="font-size:14px;font-weight:500;">${escapeHtml(r.ing.name || '(unnamed)')}</div>`)}
+      ${cell("Needed", `<div class="price-tag" style="color:var(--ink-soft);">${round2(r.needed)} ${escapeHtml(r.ing.unit || '')}</div>`)}
+      ${cell("Pack size", `<div class="unit-label">${round2(r.packSize)} ${escapeHtml(r.ing.unit || '')}/pack</div>`)}
+      ${cell("Packs to order", `<div class="price-tag" style="font-weight:600;">${r.packs}</div>`)}
+      ${cell("You'll have", `<div class="unit-label">${round2(r.buying)} ${escapeHtml(r.ing.unit || '')}</div>`)}
+      ${cell("Est. cost", `<div class="price-tag" style="color:var(--rose);font-weight:600;">${money(round2(r.cost))}</div>`)}
     </div>
   `).join("");
+
+  const extraBody = extras.map(ing => {
+    const qty = Number(ing.qty) || 0;
+    const consumable = isConsumable(ing);
+    const needed = !consumable && qty > 0 ? `<div class="price-tag" style="color:var(--ink-soft);">${round2(qty)}</div>` : dash;
+    const pack = consumable && qty > 0 ? `<div class="unit-label">${round2(qty)} ${escapeHtml(ing.unit || '')}/pack</div>` : dash;
+    return `
+    <div class="row row-shop">
+      ${cell("Ingredient", `<div style="font-size:14px;font-weight:500;">${escapeHtml(ing.name || '(unnamed)')}</div>`)}
+      ${cell("Needed", needed)}
+      ${cell("Pack size", pack)}
+      ${cell("Packs to order", dash)}
+      ${cell("You'll have", dash)}
+      ${cell("Est. cost", dash)}
+    </div>`;
+  }).join("");
 
   return `
     <div class="card">
       ${titleBlock('shopping')}
-      <div class="section-sub">Based on the pieces you entered in the Price calculator — quantities are rounded up to whole packs of each ingredient.</div>
+      <div class="section-sub">Calculated from the pieces on the Price calculator (rounded up to whole packs), plus anything added with "Add to list" in Ingredients. A "-" means there is nothing to calculate for that item yet.</div>
       <div class="row row-shop">
         <div class="col-head">Ingredient</div><div class="col-head">Needed</div>
         <div class="col-head">Pack size</div><div class="col-head">Packs to order</div>
         <div class="col-head">You'll have</div><div class="col-head">Est. cost</div>
       </div>
-      ${body}
+      ${calcBody}${extraBody}
       <div class="charge-total">
-        <span style="color:var(--ink-soft);font-weight:500;">Estimated ingredient cost</span>
+        <span style="color:var(--ink-soft);font-weight:500;">Estimated ingredient cost${extras.length ? ' (calculated items only)' : ''}</span>
         <span class="price-tag">${money(round2(grandCost))}</span>
       </div>
     </div>
@@ -725,11 +834,11 @@ function expensesView() {
   const rows = expenses.map(e => `
     <div class="row row-expense">
       <div><span class="field-label">Expense</span><input data-key="exp-name-${e.id}" value="${escapeAttr(e.name)}" placeholder="e.g. Decoration" oninput="updateExpense('${e.id}','name',this.value)" /></div>
-      <div><span class="field-label">Rate</span><div class="money-input-wrap"><span>₹</span><input data-key="exp-rate-${e.id}" type="number" min="0" value="${e.rate}" oninput="updateExpense('${e.id}','rate',this.value)" /></div></div>
-      <div><span class="field-label">Quantity</span><input data-key="exp-qty-${e.id}" type="number" min="0" value="${e.qty}" oninput="updateExpense('${e.id}','qty',this.value)" /></div>
+      <div><span class="field-label">Rate</span><div class="money-input-wrap"><span>₹</span><input data-key="exp-rate-${e.id}" type="text" inputmode="decimal" autocomplete="off" value="${e.rate}" oninput="updateExpense('${e.id}','rate',this.value)" /></div></div>
+      <div><span class="field-label">Quantity</span><input data-key="exp-qty-${e.id}" type="text" inputmode="decimal" autocomplete="off" value="${e.qty}" oninput="updateExpense('${e.id}','qty',this.value)" /></div>
       <div>
         <span class="field-label">Amount ${e.auto ? '(auto)' : '(edited)'}</span>
-        <div class="money-input-wrap"><span>₹</span><input data-key="exp-amount-${e.id}" type="number" min="0" value="${e.amount}" oninput="updateExpense('${e.id}','amount',this.value)" style="${e.auto ? '' : 'border-color:var(--gold);'}" /></div>
+        <div class="money-input-wrap"><span>₹</span><input data-key="exp-amount-${e.id}" type="text" inputmode="decimal" autocomplete="off" value="${e.amount}" oninput="updateExpense('${e.id}','amount',this.value)" style="${e.auto ? '' : 'border-color:var(--gold);'}" /></div>
       </div>
       <button class="icon-btn" title="Recalculate from rate × quantity" onclick="resetExpenseAuto('${e.id}')" style="${e.auto ? 'visibility:hidden;' : ''}">&#8635;</button>
       <button class="icon-btn danger" title="Remove" onclick="removeExpense('${e.id}')">&#128465;</button>
@@ -764,10 +873,22 @@ function escapeHtml(s) {
 function escapeAttr(s) { return escapeHtml(s); }
 
 async function pollCloud() {
-  if (isSaving || anyInputFocused()) return;
+  if (isSaving || dirty || anyInputFocused()) return;
   const changed = await loadFromCloud();
   if (changed) paint();
 }
+
+document.addEventListener("input", (e) => {
+  const t = e.target;
+  if (t && t.tagName === "INPUT" && t.getAttribute("inputmode") === "decimal") {
+    const cleaned = t.value.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1");
+    if (cleaned !== t.value) {
+      const pos = t.selectionStart - (t.value.length - cleaned.length);
+      t.value = cleaned;
+      try { t.setSelectionRange(pos, pos); } catch (_) {}
+    }
+  }
+}, true);
 
 (async function init() {
   loadLocalCache();
